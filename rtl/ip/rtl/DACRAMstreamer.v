@@ -4,11 +4,11 @@
 // ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- ---- --
 `timescale 1ns / 1ps
 
-module DACRAMstreamer #( parameter DWIDTH = 256, parameter MEM_SIZE_BYTES = 131072, parameter USE_VECTOR_COUNT = 0 ) (
-  (* X_INTERFACE_PARAMETER = "MASTER_TYPE BRAM_CTRL, READ_WRITE_MODE READ, MEM_SIZE 131072, MEM_WIDTH 256" *)
-
+module DACRAMstreamer #( parameter DWIDTH = 32, parameter MEM_SIZE_BYTES = 1024) (
+//                               {(MEM_SIZE_BYTES)}, ", MEM_WIDTH ", {(DWIDTH)}};
   (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_A DIN" *)
-  output wire [DWIDTH-1:0] portA_cpu_wdata, // Data In Bus (optional)
+  (* X_INTERFACE_PARAMETER = "MASTER_TYPE BRAM_CTRL, READ_WRITE_MODE READ, MEM_SIZE 1024, MEM_WIDTH 32" *)
+  output wire [DWIDTH-1:0] portA_wdata, // Data In Bus (optional)
 
   (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_A WE" *)
   output [DWIDTH/8-1:0] portA_we, // Byte Enables (optional)
@@ -17,10 +17,10 @@ module DACRAMstreamer #( parameter DWIDTH = 256, parameter MEM_SIZE_BYTES = 1310
   output reg portA_en, // Chip Enable Signal (optional)
 
   (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_A DOUT" *)
-  input wire [DWIDTH-1:0] portA_cpu_rdata, // Data Out Bus (optional)
+  input wire [DWIDTH-1:0] portA_rdata, // Data Out Bus (optional)
 
   (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_A ADDR" *)
-  output reg [31:0] portAcpu_addr, /// Address Signal (required)
+  output reg [31:0] portA_addr, /// Address Signal (required)
 
   (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_A CLK" *)
   output wire portA_clk, // Clock Signal (required)
@@ -38,48 +38,47 @@ module DACRAMstreamer #( parameter DWIDTH = 256, parameter MEM_SIZE_BYTES = 1310
   output reg               axis_tvalid,
 
   // Control Input Parameters
-  input  [$clog2(MEM_SIZE_BYTES/(DWIDTH/8))-1:0] numSampleVectors,
   input                    enable );
 
-  reg [$clog2(MEM_SIZE_BYTES/(DWIDTH/8))-1:0] vcnt;
-  wire [31:0] ramAddressLimit;
+    wire [31:0] ramAddressLimit;
   
-  assign portA_cpu_wdata = 0;
-  assign portA_clk       = axis_clk;
-  assign portA_rst       = ~axis_aresetn;
-  assign portA_we        = 0;
-  assign ramAddressLimit = (MEM_SIZE_BYTES / (DWIDTH/8))-1;
+    assign portA_wdata = 0;
+    assign portA_clk       = axis_clk;
+    assign portA_rst       = ~axis_aresetn;
+    assign portA_we        = 0;
+    assign ramAddressLimit = (MEM_SIZE_BYTES / (DWIDTH/8))-1;
   
-  always @(posedge axis_clk) begin
-    axis_tdata <= portA_cpu_rdata;
+    always @(posedge axis_clk) begin
+        axis_tdata <= portA_rdata;
 
-    if (~axis_aresetn) begin
-  	  axis_tvalid <= 0;
-  	end else begin
-  	  if (enable) begin
-	    axis_tvalid <= 1'b1;
-  		portA_en    <= 1'b1;
-        if (USE_VECTOR_COUNT) begin
-		  if (vcnt < numSampleVectors) begin
-            portAcpu_addr <= portAcpu_addr + DWIDTH/8;
-            vcnt          <= vcnt + 1;
-          end else begin
-            portAcpu_addr <= 0;
-            vcnt          <= 0;
-  		  end
-		end else begin
-		  if (portAcpu_addr == ramAddressLimit) begin
-		    portAcpu_addr <= 0;
-		  end else begin 
-            portAcpu_addr <= portAcpu_addr + DWIDTH/8;
-		  end
-		end
-  	  end else begin
-  	    axis_tvalid   <= 0;
-  	    portAcpu_addr <= 0;
-  	    portA_en      <= 0;
-        vcnt          <= 0;
-  	  end
-  	end
-  end
+        if (~axis_aresetn) begin
+            axis_tvalid <= 0;
+            portA_addr    <= 0;
+            portA_en      <= 0;
+        end else begin
+            if (enable) begin
+                if (~portA_en) begin
+                    // Initialize when first enabled
+                    portA_addr <= 0;
+                    portA_en    <= 1'b1;
+            end else begin
+                // Set data as valid
+                axis_tvalid <= 1'b1;
+
+                // Only advance to next address when current data is accepted
+                if (axis_tready) begin
+                    if (portA_addr == ramAddressLimit) begin
+                        portA_addr <= 0;
+                    end else begin 
+                        portA_addr <= portA_addr + DWIDTH/8;
+                    end
+                end
+            end
+        end else begin
+            axis_tvalid   <= 0;
+            portA_addr    <= 0;
+            portA_en      <= 0;
+        end
+    end
+end
 endmodule
